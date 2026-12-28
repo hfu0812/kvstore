@@ -138,6 +138,7 @@ class Raft:
             self.current_term = term
             self.role = FOLLOWER
             self.voted_for = None
+            self.persist()
 
     # ------------------------------------------------------------------
     # 状态查询
@@ -162,14 +163,15 @@ class Raft:
             self.persister.save(data, None)      # 3D 时第二个参数传快照
         """
         # TODO(3C)
-        pass
+        data = pickle.dumps((self.current_term, self.voted_for, self.log))
+        self.persister.save(data, None)
 
     def read_persist(self, data: bytes) -> None:
         """从之前保存的数据恢复状态。"""
         if not data:
             return
         # TODO(3C)
-        # self.current_term, self.voted_for, self.log = pickle.loads(data)
+        self.current_term, self.voted_for, self.log = pickle.loads(data)
 
     # ------------------------------------------------------------------
     # 快照（3D）
@@ -204,6 +206,7 @@ class Raft:
             
             if log_ok and (self.voted_for is None or self.voted_for == args.candidate_id):
                 self.voted_for = args.candidate_id
+                self.persist()
                 self._reset_election_timer()
                 return RequestVoteReply(self.current_term, True)
             
@@ -240,6 +243,7 @@ class Raft:
                 n = prev + 1 + k
                 if n >= len(self.log) or self.log[n][0] != args.entries[k][0]:
                     self.log = self.log[:n] + args.entries[k:]
+                    self.persist()
                     break
             last = prev + len(args.entries)
             self.commit_index = max(self.commit_index, min(last, args.leader_commit))
@@ -252,6 +256,7 @@ class Raft:
         self.current_term += 1
         self.role = CANDIDATE
         self.voted_for = self.me
+        self.persist()
         self._reset_election_timer()
 
         args = RequestVoteArgs(term =self.current_term, candidate_id = self.me, last_log_index=len(self.log) - 1, last_log_term=self.log[-1][0])
@@ -299,7 +304,7 @@ class Raft:
                 self.next_index[i] = self.match_index[i] + 1
                 self._advance_commit()
             else:
-                self.next_index[i] = max(1, prev)
+                self.next_index[i] = max(1, prev // 2)
 
     def _advance_commit(self):
         for n in range(len(self.log) - 1, self.commit_index, -1):
@@ -339,6 +344,7 @@ class Raft:
             if self.role != LEADER:
                 return -1, self.current_term, False
             self.log.append((self.current_term, command))
+            self.persist()
             index = len(self.log) - 1 
             return index, self.current_term, True
         
