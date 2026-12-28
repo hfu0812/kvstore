@@ -236,9 +236,13 @@ class Raft:
                 return AppendEntriesReply(self.current_term, False)
             if self.log[prev][0] != args.prev_log_term:
                 return AppendEntriesReply(self.current_term, False)
-            self.log = self.log[:prev + 1] + args.entries
-            if args.leader_commit > self.commit_index:
-                self.commit_index = min(len(self.log) - 1, args.leader_commit)
+            for k in range(len(args.entries)):
+                n = prev + 1 + k
+                if n >= len(self.log) or self.log[n][0] != args.entries[k][0]:
+                    self.log = self.log[:n] + args.entries[k:]
+                    break
+            last = prev + len(args.entries)
+            self.commit_index = max(self.commit_index, min(last, args.leader_commit))
             return AppendEntriesReply(self.current_term, True)
 
     # TODO(3A 第 2 天): 发起选举 + 发送心跳
@@ -250,7 +254,7 @@ class Raft:
         self.voted_for = self.me
         self._reset_election_timer()
 
-        args = RequestVoteArgs(term =self.current_term, candidate_id = self.me, last_log_index=len(self.log) - 1, last_log_term=self.log[-1][0] )
+        args = RequestVoteArgs(term =self.current_term, candidate_id = self.me, last_log_index=len(self.log) - 1, last_log_term=self.log[-1][0])
         self.votes = 1
         for i in range(len(self.peers)):
             if i != self.me:
